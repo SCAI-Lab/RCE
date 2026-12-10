@@ -140,7 +140,6 @@ See `docs/CLI_REFERENCE.md` for all command-line options.
 │   ├── training/         # datasets, networks, losses, trainer
 │   ├── plots/            # reports and figures
 │   └── latent/           # latent extraction and analysis
-├── tests/
 └── docs/
 ```
 

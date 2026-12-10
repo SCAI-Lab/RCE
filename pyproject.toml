@@ -23,10 +23,6 @@ line_length = 100
 known_first_party = ["rce"]
 skip = ["archive"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
-
 [tool.mypy]
 python_version = "3.9"
 ignore_missing_imports = true
