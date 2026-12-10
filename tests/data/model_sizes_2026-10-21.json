@@ -1,0 +1,38 @@
+{
+ "R1_macro": {
+  "params": 3961410,
+  "state_keys": 119
+ },
+ "R1c": {
+  "params": 3961410,
+  "state_keys": 119
+ },
+ "R1u": {
+  "params": 2933058,
+  "state_keys": 68
+ },
+ "R2c_2v": {
+  "params": 3961410,
+  "state_keys": 119
+ },
+ "R2x": {
+  "params": 3033154,
+  "state_keys": 82
+ },
+ "R6c": {
+  "params": 6637827,
+  "state_keys": 153
+ },
+ "R6c_adapter": {
+  "params": 6637827,
+  "state_keys": 153
+ },
+ "R6c_lora": {
+  "params": 6637827,
+  "state_keys": 153
+ },
+ "R9_joint": {
+  "params": 3961410,
+  "state_keys": 119
+ }
+}

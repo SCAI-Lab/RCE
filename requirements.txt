@@ -1,0 +1,11 @@
+# Versions the thesis runs were made with (Python 3.9.25, CUDA 12.8 build of torch).
+torch==2.8.0
+numpy==1.26.4
+pandas==2.3.3
+scipy==1.13.1
+matplotlib==3.7.1
+tqdm==4.67.3
+PyYAML==6.0.3
+joblib==1.5.2
+# optional: exact RankSim (R9) soft sorting; without it the loss falls back (see training/losses.py)
+# torchsort

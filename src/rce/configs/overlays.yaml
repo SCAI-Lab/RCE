@@ -1,0 +1,151 @@
+# RCE overlay presets (one section = one former config_<name>.yaml).
+#
+# Select with   --config <section>   (several allowed, applied in the order given,
+# AFTER the arm overlay and BEFORE encoder/depth presets and typed CLI flags).
+# The historical spellings keep working: `--config config_R2c_orig.yaml` and an
+# absolute `.../RCE/config_R2c_orig.yaml` both resolve to section R2c_orig
+# (utils.resolve_overlay).  Sections whose name starts with "_" are YAML anchors
+# only and cannot be selected.
+#
+# Arm overlays are loaded automatically from utils.arm_code():
+#   R1c / R1u / R1x            -> R1          (identical files before consolidation)
+#   R2a_orig / R2u_orig / R2x_orig -> R2_orig  (identical files before consolidation)
+#   R2c_orig                   -> R2c_orig
+#   R1s, R2s_orig              -> none (subtract arms; their overlays are archived, a warning is logged)
+# `fusion` is deliberately absent from every arm section: it always comes from --fusion.
+# huber_beta is deliberately NOT set in any section: config_fixed.yaml owns it (0.4).
+#
+# Precedence: config_fixed.yaml < arm overlay < --config sections/files (in order)
+#             < encoder_type preset < resnet_depth preset < typed CLI flags
+#             < per-loss-mode lambda table (only for lambdas neither typed nor overlaid).
+
+_shared:
+  # The tuned R1 encoder every arm builds on (sweeps on beta / embed_dim / wd / fc_hidden ran on it).
+  r1_arch: &r1_arch
+    base_channels: 64
+    blocks_per_stage: 1
+    dropout: 0.25711625187191317
+    embed_dim: 128
+    encoder_dropout: 0.1695141434143881
+    encoder_type: resnet
+    fc_hidden: 128
+    head_type: fc
+    kernel_size: 5
+    mlp_hidden:
+    - 256
+    - 128
+    n_stages: 4
+    stem_kernel: 9
+  # R2_stage schedule fixed 2026-09-11: stage 1 (RnC) SGD lr 0.01 + cosine_warm; stage 2
+  # (Huber probe) lr 1.5e-3 + plateau; epochs split 0.8 / 0.2 of --epochs; patience 20 / 10.
+  # Weight decay and lr_patience are NOT set here: config_fixed / the CLI own them.
+  r2_optim: &r2_optim
+    stage1_optimizer: sgd
+    stage1_lr: 0.01
+    stage1_scheduler: cosine_warm
+    stage2_lr: 0.0015
+    stage2_scheduler: plateau
+    stage_epochs:
+    - 0.8
+    - 0.2
+    stage_patience:
+    - 20
+    - 10
+
+R1:   # joint-Huber arms (R1c concat, R1u u:<spec>, R1x cross_attention) on the tuned encoder
+  arch: *r1_arch
+  loss:
+    staged: null
+  optim:
+    grad_clip: 0.0
+    lr: 0.0015645040404696521
+    scheduler: cosine_warm
+    warmup_epochs: 3
+    weight_decay: 0.0005148206737686661
+
+R2_orig:   # R2_stage with attention / u: / cross_attention fusion (R2a_orig, R2u_orig, R2x_orig)
+  # RnC on raw features as in the Rank-N-Contrast reference: no projection head, no L2 normalisation, tau 2.0.
+  arch:
+    <<: *r1_arch
+    rnc_proj_dim: null
+    rnc_normalize: false
+  loss:
+    staged: R2_stage
+    tau: 2.0
+  optim: *r2_optim
+
+R2c_orig:   # R2_stage concat: THE reference arm (every A147 / PulseDB run); RnC ResNet-18 encoder
+  # CHANGED 2026-09-13 vs R2_orig: blocks_per_stage 1 -> 2, kernel_size 5 -> 3, encoder_dropout
+  # 0.17 -> 0.0 (reference ResNet-18); stage 1 uses cosine_rnc (floor lr * 0.1**3, no restarts)
+  # and grad_clip 0 (off; config_fixed has 1.0).  R2c runs from before that date are not
+  # comparable to R1c or to later R2c runs.
+  arch:
+    <<: *r1_arch
+    blocks_per_stage: 2         # RnC ResNet-18: [2, 2, 2, 2]
+    encoder_dropout: 0.0        # RnC: no dropout
+    kernel_size: 3              # RnC ResNet-18: 3x3 convs
+    rnc_proj_dim: null
+    rnc_normalize: false
+  loss:
+    staged: R2_stage
+    tau: 2.0
+  optim:
+    <<: *r2_optim
+    stage1_scheduler: cosine_rnc
+    grad_clip: 0                # off; config_fixed has 1.0
+
+dist:   # Dist loss (R3/R4/R5) on the frozen dSBP prior; pass it LAST:  --config config_R2c_orig.yaml dist
+  # Loads losses.DIST_KDE_ROOT/dist_kde_frozen.json (2026-09-16 prior,
+  # bandwidth 0.4*std = 7.51 mmHg).  lambda_dist is NOT set: the per-mode table supplies it (1e-3)
+  # unless --lambda_dist is passed.  Not set here, so config_fixed applies: dist_seq_loss inv_l2,
+  # dist_soft_sort false.
+  loss:
+    dist_kde_mode: frozen
+    # Reference-code pseudo-label rule (losses._official_batch_counts); 'outer' (paper eq. 1)
+    # puts pseudo-labels at +-160 on this grid.
+    dist_remainder: official
+    # Frozen mode reads the grid from the KDE file; these mirror it (321 centres on whole mmHg).
+    bin_lo: -160.5
+    bin_hi: 160.5
+    bin_width: 1.0
+
+dist_w20:   # Dist loss on the 20 mmHg stratum-width grid (same prior aggregated exactly into 20 mmHg bins)
+  # 20 mmHg is the |dSBP| stratum width (0/20/40/60), so bin edges coincide with the reported strata:
+  # 16 signed bins from -160 to 160.  Total mass verified at 1.000000000000.
+  loss:
+    dist_kde_mode: frozen
+    dist_kde_path: data/kde/dist_kde_frozen_w20.json
+    dist_remainder: official
+    bin_lo: -160.0
+    bin_hi: 160.0
+    bin_width: 20.0
+
+clip1:   # grad_clip 1.0 after an arm that turned clipping off (R2c_orig); alias: ranksim_fixed
+  # RankSim's gradient over all parameters at init is ~76 on this model against Huber's 0.300
+  # (254x), so at any lr tuned for the regression loss it blows ||dz|| up within ~10 steps.
+  # Also the one-key clip1 ablation.  Equals config_fixed's value, so on an R1 arm it is a no-op.
+  optim:
+    grad_clip: 1.0
+
+ranksim_joint:   # RankSim JOINT (R9 = huber_ranksim) as the reference uses it: term ADDED to the regression loss
+  # grad_clip 0 reproduces the saved joint arms in irrelevant/ranksim_joint_collapsed; config_fixed would give 1.0.
+  optim:
+    grad_clip: 0
+
+encdrop0:   # one-key ablation: no encoder dropout
+  arch:
+    encoder_dropout: 0.0
+
+mm3:   # early-fusion multimodal input, 3 channels (set --modalities to match, e.g. ppg vpg apg)
+  arch:
+    in_channels: 3
+
+mm4:   # early-fusion multimodal input, 4 channels (set --modalities to match)
+  arch:
+    in_channels: 4
+
+train_shuffle:   # plain shuffled train batches instead of one-segment-per-subject (SubjectIIDBatchSampler)
+  # a batch may hold several windows of the same subject; main.run_transfer keeps
+  # an overlay-set value across the transfers, so transfers are non-IID too.
+  data:
+    train_sampler: shuffle

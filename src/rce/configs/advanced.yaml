@@ -1,0 +1,26 @@
+# RCE ADVANCED / LEGACY presets.  Rarely needed; everyday runs never touch this file.
+#
+# Select a preset with   --config <preset>   (same mechanism as overlays.yaml, applied in the
+# order given), or type the equivalent CLI flag shown next to it (flags are listed under
+# "advanced options" in `python main.py --help`).  `python main.py --list_configs` prints
+# every selectable section of both files.
+
+# Archived (archive/advanced_legacy_presets.yaml, not selectable): legacy_delta (the pre-September loader,
+# archive/dataset_old.py), legacy_arm_R1s / legacy_arm_R2s_orig (subtract-fusion arm overlays) and the nine
+# legacy_arch_* overlays of the pre-rename era. None of them is used by a final result (checked 2026-10-21).
+
+pulse_downsample_50:   # on-the-fly per-subject stratified downsampling of PulseDB (flag: --downsample_pulse 50); the ds50 store (--source_prepr_mode downsampled_50_per_subj) is the normal route
+  data:
+    downsample_pulse: 50
+
+baseline_mean:   # subject baseline = the row nearest its mean (SBP, DBP) after the BP filter (flag: --baseline_select mean)
+  data:
+    baseline_select: mean
+
+baseline_first:   # subject baseline = its first row (flag: --baseline_select first); not with --anchor_mode anchor
+  data:
+    baseline_select: first
+
+stage_grace_2:   # extra epochs before stage patience starts counting (flag: --stage_patience_grace 2)
+  optim:
+    stage_patience_grace: 2

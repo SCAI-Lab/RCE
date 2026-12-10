@@ -1,0 +1,319 @@
+data:
+  root_dir: data/ppg_3peak_segments/
+  data_stage: clean
+  prepr_mode: all_merged
+  label_filter: labeled
+  modalities: [ppg]
+  baseline_quality_perc: 95.0
+  target_cols: [delta_sbp, delta_dbp]
+  rank_col: null
+  downsample_pulse: null
+  force_test_datasets: []
+  # --- these four decide WHICH ROWS and WHICH LABELS a run sees, so they must
+  # be identical across every arm being compared. They used to live only in
+  # argparse defaults, which meant nothing in a saved run recorded them.
+  # Values here are exactly the argparse defaults, so behaviour is unchanged.
+  anchor_mode: reference        # reference | anchor   (how x_baseline is picked)
+  baseline_select: reference    # reference | first | mean  (which row is the baseline under anchor_mode reference)
+  recompute_delta: true         # Δ = event BP - SELECTED baseline template BP
+  baseline_bp_tol: 5.0          # diagnostic only: cannot change which row is picked
+  exclude_baseline_rows: all    # none | train | all; applied AFTER the split, so
+                                # subject assignment matches CNN_BiLSTM/MorVaDE.
+                                # 'all' also drops them from val/test
+  # BP-range outlier filter (dataset_new section 4c). remove_bp_outliers turns
+  # it on; it then keeps rows whose SBP and DBP lie inside bp_range =
+  # [sbp_lo, sbp_hi, dbp_lo, dbp_hi] mmHg, inclusive. Applied before baseline
+  # selection and the split, so switching it on changes rows, baselines and
+  # subject assignment. Precedence: this file < --config overlay < the
+  # --remove_bp_outliers CLI flag (bp_range has no CLI flag).
+  remove_bp_outliers: false
+  bp_range: [60, 220, 30, 130]
+
+split:
+  split_mode: subject
+  stratify_col: delta_sbp
+  split_bins: 10
+  split_size_tolerance: 0.05
+  cv_val_strategy: one_subject
+  cv_n_val_subjects: 1
+  ratios: [0.7, 0.15, 0.15]
+  n_min_subj_holdout: 25
+  n_min_subj_loso: 10
+  n_kfold: 5
+
+arch:
+  # --- shared / ResNet1DSiamese ---
+  input_length: 250
+  in_channels: 1
+  base_channels: 32
+  blocks_per_stage: 2
+  n_stages: 4
+  kernel_size: 3
+  stem_kernel: 7
+  encoder_attn: false        # ResNet1DEncoder transformer block (with_attn)
+  fusion: attention           # subtract | attention | concat
+  stage1_fusion: null         # what RnC ranks; null => fusion (incl. u:/ur: token specs)
+  stage2_fusion: null         # what the head reads; null => fusion
+  recon_baseline: false       # 'recon' modes: reconstruct the event AND the
+                              # baseline waveform, BOTH FROM dz ALONE, through the
+                              # same decoder. false => the decoder reads
+                              # cat(dz, z_b) and only x_event is a target. The two halves are averaged,
+                              # so lambda_recon keeps its scale; logged apart as
+                              # recon_e / recon_b. false => the single-target
+                              # behaviour every saved run has. Precedence: this
+                              # file < arm overlay < --recon_baseline.
+  attn_dim: 128
+  embed_dim: 128 #16              # RnC latent bottleneck (4-16 per the search)
+  head_type: fc              # fc | mlp
+  fc_hidden: 64
+  mlp_hidden: [256, 128]
+  mlp_norm: layer            # layer | batch
+  mlp_activation: gelu
+  dropout: 0.2
+  encoder_dropout: 0.0
+  # --- RCE (CNN-BiLSTM baseline) only ---
+  conv_channels: [64, 128]
+  pool_size: 2
+  lstm_hidden: 128
+  lstm_layers: 2
+  lstm_dropout: 0.2
+  use_class_head: true
+  # --- PaPaGei-S block internals (encoder_type: papagei) ---
+  # null => the PaPaGei-S value, so an unchanged papagei run is unchanged.
+  # Precedence: here < --config overlay < encoder preset < explicit CLI flag.
+  papagei_block_dropout: null # null => networks.PAPAGEI_BLOCK_DROPOUT (0.5)
+  papagei_halving: null       # null => true (halve at every second block)
+  papagei_skip: null          # null => true (weight-free maxpool/zero-pad skip)
+  papagei_preact0: null       # null => false (block 0 has no leading BN-ReLU)
+  final_bn_relu: false        # BN-ReLU before pooling, as in PaPaGei-S
+  # --- encoder selection ---
+  encoder_type: resnet        # resnet | transformer
+  # --- transformer only (ignored by the resnet path) ---
+  d_model: 128
+  depth: 4
+  n_heads: 4
+  mlp_ratio: 4.0
+  patch_size: 10
+  patch_stride: null          # null => non-overlapping (= patch_size)
+  attn_dropout: 0.1
+  transformer_pool: cls       # cls | mean
+  pos_encoding: sinusoidal    # sinusoidal | learned | none
+  # --- cross-attention fusion: MorVaDE ablation ---
+  # morvade_style is a PRESET for the three below; each wins if set explicitly.
+  # These defaults are RCE's own design, so behaviour is unchanged.
+  # null => unset, so the preset decides. A concrete value here would WIN over
+  # --morvade_style and silently disable it.
+  morvade_style: false
+  xattn_superset: null        # unset => true  (false => Δz becomes 2*embed_dim)
+  xattn_thin: null            # unset => false (true => post-norm, no FFN, 1 layer)
+  xattn_token_width: null     # unset => embed (raw = pre-projection token width)
+  # --- RnC projection head (Zha et al.) ---
+  rnc_proj_dim: null          # null => RnC contrasts dz directly
+  rnc_normalize: false
+  # --- parameter-efficient transfer (transfer_modes: adapter | lora) ---
+  adapter_bottleneck: 32
+  adapter_dropout: 0.0
+  adapter_last_n_blocks: null # null => adapt every encoder block
+  adapter_train_bn_stats: false
+  lora_r: 8
+  lora_alpha: 16.0
+  lora_dropout: 0.05
+  lora_target: linears        # linears | qv  (transformer encoder only)
+  lora_train_bn_stats: false
+
+loss:
+  # loss_modes: [R2]
+  loss_mode: huber_rnc
+  huber_beta: 0.4 #1.0
+  lambda_rnc: 0.0
+  lambda_dist: 0.0
+  lambda_recon: 0.0
+  tau: 2.0
+  rank_channel: 0            # the DIST channel (its KDE is 1-D)
+  rnc_channels: [0, 1]       # columns RnC ranks on; null => [rank_channel]
+  rnc_views: 1               # 1 = single-view (every saved R2_stage run);
+                             # 2 = the Rank-N-Contrast reference form, where the
+                             # second augmented view is a label-distance-0
+                             # positive. Views use view_jitter_sigma /
+                             # view_wander_sigma / view_crop_max below.
+  dist_remainder: outer
+  dist_seq_loss: inv_l2
+  dist_soft_sort: false
+  bin_width: 5.0
+  bin_lo: -120.0
+  bin_hi: 250.0
+  staged: null                # null | R2_stage
+  stage_limit: null           # N => run only the first N phases of the recipe
+                              # (1 = the RnC stage alone). null => all phases.
+  rnc_warmup_epochs: null     # R6_stage stage 1: ramp lambda_rnc linearly to its
+                              # target over the first N epochs, so recon leads
+                              # early. Patience, the lr scheduler and best-epoch
+                              # selection all wait for the full weight (epoch N).
+                              # null => off. Precedence: this file < arm overlay
+                              # < --rnc_warmup_epochs.
+  ranksim_warmup_epochs: null # R9 (joint): ramp lambda_ranksim to its target over
+                              # the first N epochs. Held epochs are not selectable,
+                              # as in the RnC ramp. null => off, i.e. the published
+                              # joint protocol. Precedence: this file < arm overlay
+                              # < --ranksim_warmup_epochs.
+  dist_kde_mode: frozen       # frozen | fit
+  dist_min_labels: 2000
+  dist_bandwidth: null        # null keeps the frozen KDE's own bandwidth
+
+  # --- LDS: label distribution smoothing (Yang et al., ICML 2021) -----------
+  # A WEIGHTING of the regression term, not an extra term. reg_weighting is set
+  # from the R-label ('<label>_lds' -> lds, every other label -> none), so do
+  # not set it by hand here; the label always wins. The knobs are the paper's
+  # defaults and only act when the weighting is on. The weights are refitted on
+  # each phase's own training split (no frozen prior).
+  reg_weighting: none         # none | lds
+  lds_bin_width: 1.0          # mmHg per bin of the label histogram
+  lds_ks: 5                   # Gaussian smoothing kernel width, in bins
+  lds_sigma: 2.0              # its sigma, in bins
+  lds_reweight: inv           # inv | sqrt_inv  (1/p or 1/sqrt(p))
+  lds_max_weight: null        # null = uncapped; N caps at N x the median weight
+
+  # --- Balanced MSE, BMC variant (Ren et al., CVPR 2022) --------------------
+  # Selected by the '<label>_bmc' R-labels, which REPLACE the regression term.
+  # noise_sigma is learned, so it joins the optimizer with its own lr and no
+  # weight decay (optim.bmc_sigma_lr).
+  bmc_init_sigma: 1.0         # sigma_0, on the STANDARDISED target scale
+  # --- Focal-R (Yang et al., ICML 2021) ------------------------------------
+  # Selected by '<label>_focal'. Weights each error by (2*sigmoid(beta*|e|)-1)^gamma.
+  focal_beta: 0.2             # the paper's defaults
+  focal_gamma: 1.0
+
+  # --- RankSim (Gong et al., ICML 2022) ------------------------------------
+  # Selected by R9 (loss_mode huber_ranksim). A regulariser ADDED to Huber, as
+  # the reference uses it; there is no staged form. Precedence for the weights,
+  # as for every lambda: LOSS_DEFAULT_LAMBDAS < this file < arm overlay < CLI.
+  # The R9 row of LOSS_DEFAULT_LAMBDAS carries the reference gamma (100.0), so
+  # lambda_ranksim stays 0.0 here and every non-R9 mode keeps the term off.
+  lambda_ranksim: 0.0
+  ranksim_lambda_val: 2.0     # interpolation lambda; reference default 2.0
+  # Feature geometry the ranking is read off. Both are DEVIATIONS from the
+  # reference and both default to it; see batchwise_ranking_regularizer.
+  ranksim_sim: cosine         # cosine (reference) | l2 (translation-invariant)
+  ranksim_center: false       # subtract the batch mean before the similarity
+
+  # --- ConR (Keramati et al., ICLR 2024) -----------------------------------
+  # Selected by R10 (loss_mode huber_conr). Same arrangement: lambda_conr's
+  # real value (beta 4.0) lives in the R10 row of LOSS_DEFAULT_LAMBDAS.
+  # conr_w and conr_e are in mmHg, so the loss de-standardises before using
+  # them. conr_t is inert: the reference hardcodes t=0.07 on entry and the port
+  # keeps that, so this key only records what the reference's own default was.
+  lambda_conr: 0.0
+  conr_w: 1.0                 # similarity window, mmHg; reference 1
+  conr_t: 0.2                 # reference default, OVERRIDDEN to 0.07 in conr_loss
+  conr_e: 0.01                # pushing-weight coefficient; reference 0.01
+
+  # --- SICL (Yarici et al., MLSP 2025) -------------------------------------
+  # Selected by R11_stage (sicl -> huber), the staged shape their protocol uses.
+  # lambda_sicl's real value (1.0) lives in the 'sicl' row of
+  # LOSS_DEFAULT_LAMBDAS, so it stays 0.0 here and no other mode can switch the
+  # term on. The loss itself is label-free; the only label-like input is the
+  # subject id, which selects the re-weighted negative set.
+  lambda_sicl: 0.0
+  sicl_temperature: 0.07      # reference default
+  sicl_beta: 0.5              # reference default (importance-weight exponent)
+  sicl_tau: 0.2               # reference default (hard-negative strength)
+  # Two augmented views — shared by SICL and by RnC at rnc_views>=2.
+  # The SICL reference's augmentation config is for 3-axis
+  # inertial data; of its five transforms only jittering and scaling are defined
+  # for a single-channel PPG template (rotation is off in their own config,
+  # channel_shuffle is a no-op at C=1, and permutation would shuffle segments of
+  # the 3-peak template and destroy the dSBP morphology). Their sigma=1 is on
+  # inertial units; these are this project's PPG-scale values (PaPaGei/
+  # augmentations.py). p is the reference's 0.75.
+  view_jitter_sigma: 0.05     # Gaussian noise, z units
+  view_wander_sigma: 0.1      # baseline wander amplitude, z units (0.5-2 cycles/window)
+  view_crop_max: 10           # crop up to N samples off the END of the real segment,
+                              # extending the trailing EDGE pad to keep length 500
+  view_aug_p: 0.75            # per-transform apply probability (SICL reference)
+
+
+optim:
+  epochs: 50
+  patience: 15
+  batch_size: 128
+  lr: 1.0e-3
+  backbone_lr: 1.0e-5
+  ft_lr: null
+  lp_epochs: null
+  block_chunk: 1
+  gradual_lr_decay: 0.5
+  gradual_head_lr_scale: 1.0
+  weight_decay: 1.0e-5
+  optimizer: adamw            # adamw | sgd. weight_decay is decoupled under
+                              # adamw and plain L2 under sgd -- not comparable
+  momentum: 0.9               # sgd only
+  nesterov: false             # sgd only
+  grad_clip: 1.0
+  warmup_epochs: 0
+  scheduler: cosine
+  val_batch_sampler: none     # none | subject_iid. 'subject_iid' gives val the
+                              # train batch composition (one segment per
+                              # subject), clamped to the val subject count, so
+                              # the RnC/Dist val terms stop being measured on a
+                              # different composition than they are trained on.
+                              # Changes val_loss, checkpoint selection and the
+                              # row order of val_predictions.npz -> a run with
+                              # it on is NOT comparable to one with it off.
+  # Staged (RnC) recipes: fixed defaults for EVERY staged run, whatever the
+  # fusion / encoder / recipe. Only the phases of a staged recipe read the
+  # stage1_* / stage2_* keys, so non-staged runs (R1, joint R2) are untouched.
+  stage1_scheduler: cosine_warm  # RnC stage;       null => optim.scheduler
+  stage2_scheduler: plateau      # predictor stage; null => optim.scheduler
+  lr_factor: 0.5
+  lr_patience: 5
+  t_0: null                   # cosine_warm/step cycle length; null => epochs//4
+  t_mult: null                # cosine_warm cycle growth; null => 1 (equal cycles)
+  sched_switch: null          # cosine_plateau handover epoch; null => epochs//3
+  lr_decay_rate: 0.1          # cosine_rnc floor = lr * lr_decay_rate**3 (RnC encoder: 0.1)
+  stage_epochs: null          # e.g. [60, 40]; null => 60/40 split of `epochs`
+  stage_patience: null
+  stage_batch_size: null     # e.g. [256, 64] per Zha et al.;
+                             # null => optim.batch_size for both phases
+  stage1_lr: 0.01             # RnC stage (chosen with SGD); null => optim.lr
+  stage2_lr: 0.0015           # predictor stage;           null => optim.lr
+  stage1_optimizer: sgd       # lr 0.01 is ~10x too high for AdamW; null => optim.optimizer
+  stage2_optimizer: null
+  stage1_weight_decay: null
+  stage2_weight_decay: null
+  adapter_lr: null            # null => optim.lr  (transfer_modes: adapter)
+  lora_lr: null               # null => optim.lr  (transfer_modes: lora)
+  head_lr: null               # null => optim.lr  (adapter / lora head group)
+
+transfer:
+  transfer_modes: [full]
+  init_from: null
+  ft_modes: [zeroshot]
+  transfer_eval_datasets: []
+  transfer_epochs: 0.5        # epoch budget for a TRANSFER run (pretraining
+                              # always uses optim.epochs). Below 1 = a FRACTION
+                              # of optim.epochs, so 0.5 gives every transfer
+                              # half the pretraining budget and keeps tracking
+                              # --epochs; 1 or more is an absolute count; null
+                              # reuses optim.epochs.
+                              # CHANGED 2026-09-12: this key was 20 and NOTHING
+                              # read it (only main_tuning_new.py applied it), so
+                              # transfers used to run the FULL optim.epochs.
+                              # Runs from before this date are not comparable on
+                              # transfer budget.
+  transfer_patience: null     # early-stop patience for a transfer run;
+                              # null => optim.patience.
+  transfer_ft_mode: full
+
+runtime:
+  out_dir: results/rce
+  stage: pretraining
+  pretraining_mode: step2
+  num_workers: 8
+  seed: 42
+  gpu_device: 0
+  min_per_dataset: null
+
+rgn:
+  rgn_n_batches: 5
+  rgn_bn_lr_scale: 1.0
+  rgn_head_lr_scale: 1.0
