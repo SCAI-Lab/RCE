@@ -1,4 +1,4 @@
-# RCE: Reference-Conditioned Encoder for Blood-Pressure Change from PPG
+# RCE: Reference-Conditioned Encoder for Blood-Pressure Change Estimation from PPG
 
 [![Paper](https://img.shields.io/badge/Paper-under%20review-lightgrey)](#-citation)
 [![Python 3.9](https://img.shields.io/badge/python-3.9-blue.svg)](https://www.python.org/downloads/release/python-390/)
