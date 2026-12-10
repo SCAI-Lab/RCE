@@ -1,9 +1,10 @@
 # RCE: Reference-Conditioned Encoder for Blood-Pressure Change Estimation from PPG
 
+**Accurate but not transferable, from absolute states to individual changes in physiological signal regression**
+
 [![Paper](https://img.shields.io/badge/Paper-under%20review-lightgrey)](#-citation)
 [![Python 3.9](https://img.shields.io/badge/python-3.9-blue.svg)](https://www.python.org/downloads/release/python-390/)
 [![PyTorch 2.8](https://img.shields.io/badge/PyTorch-2.8-ee4c2c.svg)](https://pytorch.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 <p align="center">
   <img src="assets/figures/fig1_overview.png" alt="RCE overview" width="950">
@@ -15,8 +16,7 @@
 </p>
 
 This repository contains the PyTorch implementation of the **reference-conditioned encoder
-(RCE)** from *"Accurate but not transferable, from absolute states to individual changes in
-physiological signal regression"*.
+(RCE)** introduced in the paper above.
 
 The RCE estimates a subject's blood-pressure **change** (ΔSBP, ΔDBP) from two
 photoplethysmography (PPG) inputs of that subject: an event window and a reference (baseline)
@@ -187,6 +187,6 @@ Personalized Healthcare in SCI.
 }
 ```
 
-## 📝 License
+## © Copyright
 
-MIT, see `LICENSE`.
+Copyright (c) 2026 SCAI Lab, ETH Zurich. All rights reserved.
