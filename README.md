@@ -5,6 +5,15 @@
 [![PyTorch 2.8](https://img.shields.io/badge/PyTorch-2.8-ee4c2c.svg)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+<p align="center">
+  <img src="assets/figures/fig1_overview.png" alt="RCE overview" width="950">
+  <br>
+  <em>Figure: Experimental framework. a–c, heterogeneity of the cohorts; d–f, what existing
+  representations encode and the measurement and domain gaps; g, the RCE; h–i, its latent
+  with direct (ABP) and proxy (PPG) input and its read-out after identity perturbation.
+  Vector version: <a href="assets/figures/fig1_overview.pdf">pdf</a>.</em>
+</p>
+
 This repository contains the PyTorch implementation of the **reference-conditioned encoder
 (RCE)** from *"Accurate but not transferable, from absolute states to individual changes in
 physiological signal regression"*.
@@ -30,15 +39,6 @@ the signal changes. The RCE addresses this in three ways:
    with `λ` ramped over the first 20 epochs.
 3. **Transfer.** The PulseDB model is evaluated zero-shot and after full fine-tuning on
    wrist PPG recorded in the laboratory and in free living.
-
-<p align="center">
-  <img src="assets/figures/fig1_overview.png" alt="RCE overview" width="950">
-  <br>
-  <em>Figure: Experimental framework. a–c, heterogeneity of the cohorts; d–f, what existing
-  representations encode and the measurement and domain gaps; g, the RCE; h–i, its latent
-  with direct (ABP) and proxy (PPG) input and its read-out after identity perturbation.
-  Vector version: <a href="assets/figures/fig1_overview.pdf">pdf</a>.</em>
-</p>
 
 ## 📈 Results
 
